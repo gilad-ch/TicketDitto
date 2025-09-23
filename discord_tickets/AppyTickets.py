@@ -1,9 +1,12 @@
 import logging
 import os
+import json
+import time
 from playwright.async_api import async_playwright
-from discord_tickets.AppyParser import AppyParser
-from discord_tickets.SessionManager import load_session
-from discord_tickets.AppyConfig import SERVER_ID
+import requests
+from AppyParser import AppyParser
+from SessionManager import load_requests_session
+from AppyConfig import SERVER_ID
 
 logger = logging.getLogger(__name__)
 
@@ -12,7 +15,7 @@ class AppyTickets:
     appy_parser = AppyParser()
 
     @staticmethod
-    async def manual_login(save_path: str):
+    async def onboard_session(save_path: str):
         async with async_playwright() as p:
             browser = await p.chromium.launch(headless=False)
             context = await browser.new_context()
@@ -36,10 +39,53 @@ class AppyTickets:
                 await browser.close()
 
     @staticmethod
-    async def dump_tickets(session_path: str, server_id: str, headless: bool = True):
-        page = await load_session(session_path, headless=headless)
-        response_handled = {"flag": False}
+    def _get_ticket_ids(session_path: str, server_id: str, max_pages: int = 100):
+        session = load_requests_session(session_path)
         ticket_ids = []
+        page = 1
+        url = "https://appy.bot/api/trpc/ticket.getPaginated"
+        while True and (max_pages is None or page <= max_pages):
+            input_data = {
+                "0": {
+                    "json": {
+                        "guildId": server_id,
+                        "status": ["CLOSED"],
+                        "page": page,
+                    }
+                }
+            }
 
-        async def handle_overview_response(response):
-            
+            params = {"batch": "1", "input": json.dumps(input_data)}
+
+            try:
+                print(f"Fetching tickets from page {page}...")
+                response = session.get(url, params=params)
+                response.raise_for_status()
+                data = response.json()
+
+                batch_ticket_ids = AppyTickets.appy_parser.get_ticket_ids(data)
+                if not batch_ticket_ids:
+                    logger.info("No tickets found.")
+                    return ticket_ids
+
+                ticket_ids.extend(batch_ticket_ids)
+                page += 1
+                time.sleep(0.5)
+
+            except requests.exceptions.HTTPError as e:
+                print(f"HTTP Error: {e}")
+                if e.response.status_code == 429:
+                    print("Rate limited! Waiting longer...")
+                    time.sleep(20)
+                else:
+                    break
+            except Exception as e:
+                print(f"An error occurred: {e}")
+            except json.JSONDecodeError:
+                print("Failed to decode JSON from the response.")
+                print("Response text:", response.text)
+
+
+if __name__ == "__main__":
+    tickets = AppyTickets._get_ticket_ids("sessions/appy_session.json", str(SERVER_ID))
+    print(tickets)
