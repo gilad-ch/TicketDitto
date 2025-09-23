@@ -45,11 +45,3 @@ def load_requests_session(session_path: str) -> requests.Session:
 
     session.headers.update(headers)
     return session
-
-
-if __name__ == "__main__":
-    requests_session = load_requests_session("sessions/appy_session.json")
-    response = requests_session.get(
-        "https://appy.bot/dashboard/958043578490314752/tickets/transcripts/1454529/view"
-    )
-    print(response.status_code)
