@@ -2,10 +2,11 @@ import logging
 import os
 import json
 import time
+import asyncio
 from playwright.async_api import async_playwright
 import requests
 from AppyParser import AppyParser
-from SessionManager import load_requests_session
+from SessionManager import SessionManager
 from AppyConfig import SERVER_ID
 
 logger = logging.getLogger(__name__)
@@ -39,8 +40,10 @@ class AppyTickets:
                 await browser.close()
 
     @staticmethod
-    def _get_ticket_ids(session_path: str, server_id: str, max_pages: int = 100):
-        session = load_requests_session(session_path)
+    def _get_ticket_ids(
+        session_manager: SessionManager, server_id: str, max_pages: int = 100
+    ):
+        session = session_manager.load_requests_session()
         ticket_ids = []
         page = 1
         url = "https://appy.bot/api/trpc/ticket.getPaginated"
@@ -85,7 +88,36 @@ class AppyTickets:
                 print("Failed to decode JSON from the response.")
                 print("Response text:", response.text)
 
+    @staticmethod
+    async def _fetch_ticket(
+        session_manager: SessionManager, ticket_id: str, server_id: str
+    ):
+        page = await session_manager.load_playwright_page()
+        url = f"https://appy.bot/dashboard/{server_id}/tickets/transcripts/{ticket_id}/view"
+        try:
+            await page.goto(url)
+            # sleep 10 seconds
+            await asyncio.sleep(10)
+
+        except Exception as e:
+            print(f"An error occurred: {e}")
+
+
+async def main():
+    session_path = "sessions/appy_session.json"
+
+    async with SessionManager(
+        session_path=session_path, headless=False
+    ) as session_manager:
+
+        ticket_ids = AppyTickets._get_ticket_ids(session_manager, SERVER_ID)
+        print(f"Found {len(ticket_ids)} tickets.")
+
+        for ticket_id in ticket_ids:
+            print(f"Fetching ticket {ticket_id}...")
+            await AppyTickets._fetch_ticket(session_manager, ticket_id, SERVER_ID)
+            time.sleep(1)
+
 
 if __name__ == "__main__":
-    tickets = AppyTickets._get_ticket_ids("sessions/appy_session.json", str(SERVER_ID))
-    print(tickets)
+    asyncio.run(main())
